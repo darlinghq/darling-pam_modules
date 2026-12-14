@@ -25,18 +25,20 @@
 #include <security/pam_appl.h>
 #include <security/pam_modules.h>
 #include <security/openpam.h>
+#include "SharedMem.h"
 
 #include "Common.h"
+#include "Logging.h"
+
+#ifdef PAM_USE_OS_LOG
+PAM_DEFINE_LOG(NTLM)
+#define PAM_LOG PAM_LOG_NTLM()
+#endif
 
 #define PAM_OPT_DEBUG		"debug"
 
-#define	PAM_LOG(...) \
-	openpam_log(PAM_LOG_DEBUG, __VA_ARGS__)
-
-#define	PAM_VERBOSE_ERROR(...) \
-openpam_log(PAM_LOG_ERROR, __VA_ARGS__)
-
 static const char *password_key = "NTLMPWD";
+static const char *password_shm_key = "NTLMPWD_shm";
 
 
 /*
@@ -50,17 +52,24 @@ pam_sm_authenticate(pam_handle_t *pamh, int flags __unused,
 	int retval;
 	const char *password;
 
-	PAM_LOG("pam_sm_authenticate: ntlm");
+    _LOG_DEBUG("pam_sm_authenticate: ntlm");
 
 	/* get password */
 	retval = pam_get_authtok(pamh, PAM_AUTHTOK, &password, NULL);
 	if (retval != PAM_SUCCESS)
 		return retval;
-
-	retval = pam_setenv(pamh, password_key, password, 1);
-	if (retval != PAM_SUCCESS)
-		return retval;
-
+    
+    const char *shared_mem_id = pam_shm_write(password, strlen(password));
+    if (shared_mem_id == NULL) {
+        _LOG_ERROR("Unable to store to shm.");
+        return PAM_IGNORE;
+    }
+    
+    if (PAM_SUCCESS != pam_setenv(pamh, password_shm_key, shared_mem_id, 1)) {
+        _LOG_ERROR("Unable to set the authtok in the environment.");
+        return PAM_IGNORE;
+    }
+    
 	return PAM_IGNORE;
 }
 
@@ -71,17 +80,16 @@ ac_complete(void *ctx, OM_uint32 major, gss_status_id_t status,
     OM_uint32 junk;
     gss_release_cred(&junk, &cred);
     gss_release_oid_set(&junk, &oids);
-    PAM_LOG("ac_complete returned: %d for %d", major, geteuid());
+    _LOG_DEBUG("ac_complete returned: %d for %d", major, geteuid());
 }
-
-
 
 PAM_EXTERN int
 pam_sm_setcred(pam_handle_t *pamh, int flags,
     int argc __unused, const char *argv[] __unused)
 {
 	gss_auth_identity_desc identity;
-	const char *user, *password;
+    const char *user;
+    char *password = NULL;
 	struct passwd *pwd;
 	struct passwd pwdbuf;
 	char pwbuffer[2 * PATH_MAX];
@@ -92,30 +100,30 @@ pam_sm_setcred(pam_handle_t *pamh, int flags,
 	CFArrayRef array = NULL;
 	CFIndex i, count;
 
-	PAM_LOG("pam_sm_setcred: ntlm");
+    _LOG_DEBUG("pam_sm_setcred: ntlm");
 
 	memset(&identity, 0, sizeof(identity));
 
 	/* Get username */
 	retval = pam_get_item(pamh, PAM_USER, (const void **)&user);
 	if (retval != PAM_SUCCESS) {
-		PAM_LOG("pam_sm_setcred: ntlm user can't be found");
+        _LOG_ERROR("pam_sm_setcred: ntlm user can't be found");
 		goto cleanup;
 	}
 
 	if (getpwnam_r(user, &pwdbuf, pwbuffer, sizeof(pwbuffer), &pwd) != 0 || pwd == NULL) {
-		PAM_LOG("pam_sm_setcred: ntlm user %s doesn't exists", user);
+        _LOG_ERROR("pam_sm_setcred: ntlm user %s doesn't exists", user);
 		retval = PAM_USER_UNKNOWN;
 		goto cleanup;
 	}
 
-	password = pam_getenv(pamh, password_key);
-	if (password == NULL) {
-		PAM_LOG("pam_sm_setcred: ntlm user %s doesn't have a password", user);
-		retval = PAM_IGNORE;
-		goto cleanup;
-	}
-
+ password = pam_copy_secret_with_fallback(pamh, password_key, password_shm_key);
+ if (password == NULL) {
+  _LOG_ERROR("pam_sm_setcred: ntlm user %s doesn't have a password", user);
+  retval = PAM_IGNORE;
+  goto cleanup;
+ }
+    
 	retval = od_record_create_cstring(pamh, &record, user);
 	if (retval || record == NULL) {
 		retval = PAM_IGNORE;
@@ -124,7 +132,7 @@ pam_sm_setcred(pam_handle_t *pamh, int flags,
 
 	array = ODRecordCopyValues(record, kODAttributeTypeAuthenticationAuthority, NULL);
 	if (array == NULL) {
-		PAM_LOG("pam_sm_setcred: ntlm user %s doesn't have auth authority", user);
+        _LOG_ERROR("pam_sm_setcred: ntlm user %s doesn't have auth authority", user);
 		retval = PAM_IGNORE;
 		goto cleanup;
 	}
@@ -159,7 +167,7 @@ pam_sm_setcred(pam_handle_t *pamh, int flags,
 	}
 
 	if (identity.realm == NULL) {
-		PAM_LOG("pam_sm_setcred: no domain found skipping");
+        _LOG_DEBUG("pam_sm_setcred: no domain found skipping");
 		retval = PAM_IGNORE;
 		goto cleanup;
 	}
@@ -190,9 +198,10 @@ pam_sm_setcred(pam_handle_t *pamh, int flags,
 		setegid(egid);
 	}
 
-	PAM_LOG("pam_sm_setcred: ntlm done, used domain: %s", identity.realm);
+	_LOG_DEBUG("pam_sm_setcred: ntlm done, used domain: %s", identity.realm);
 
 cleanup:
+    pam_safe_string_release(password);
 	if (record)
 		CFRelease(record);
 	if (array)
@@ -200,6 +209,7 @@ cleanup:
 	if (identity.realm)
 		free(identity.realm);
 	pam_unsetenv(pamh, password_key);
+	pam_unsetenv(pamh, password_shm_key);
 	return retval;
 }
 
