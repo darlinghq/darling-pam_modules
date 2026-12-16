@@ -129,7 +129,7 @@ add_module(
 add_module(
 	NAME smartcard
 	SOURCES
-		modules/pam_smartcard/pam_smartcard.c
+		modules/pam_smartcard/pam_smartcard.m
 		modules/pam_smartcard/attribute_matching.c
 		modules/pam_smartcard/hash_matching.c
 		modules/pam_smartcard/scmatch_evaluation.c

@@ -2,7 +2,7 @@
 
 ## Upstream URL
 
-https://github.com/apple-oss-distributions/pam_modules/tree/pam_modules-186.60.1
+https://github.com/apple-oss-distributions/pam_modules/tree/pam_modules-217.100.6
 
 ## Updating Source
 

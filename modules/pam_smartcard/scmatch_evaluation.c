@@ -9,6 +9,12 @@
 #include <CommonCrypto/CommonDigest.h>
 
 #include "scmatch_evaluation.h"
+#include "Logging.h"
+
+#ifdef PAM_USE_OS_LOG
+PAM_DEFINE_LOG(SCMatch)
+#define PAM_LOG PAM_LOG_SCMatch()
+#endif
 
 CFDataRef copyRandomData(size_t size)
 {
@@ -80,7 +86,8 @@ OSStatus validateCertificate(SecCertificateRef certificate, SecKeychainRef keych
     }
     
 cleanup:
-    openpam_log(PAM_LOG_DEBUG, "validateCertificate completed with: %d", (int)result);
+    
+    _LOG_DEBUG("validateCertificate completed with: %d", (int)result);
     CFReleaseSafe(commonName);
     CFReleaseSafe(policy);
     CFReleaseSafe(certificates);

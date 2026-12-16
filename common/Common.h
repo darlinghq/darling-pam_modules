@@ -1,4 +1,6 @@
 #include <OpenDirectory/OpenDirectory.h>
+#include <security/pam_appl.h>
+#include <security/pam_modules.h>
 
 #ifndef _COMMON_H_
 #define _COMMON_H_
@@ -9,7 +11,7 @@ int od_record_attribute_create_cfstring(ODRecordRef record, CFStringRef attrib, 
 int od_record_attribute_create_cfarray(ODRecordRef record, CFStringRef attrib,  CFArrayRef *out);
 int od_record_attribute_create_cstring(ODRecordRef record, CFStringRef attrib,  char **out);
 
-int od_record_check_pwpolicy(ODRecordRef);
+int od_record_check_pwpolicy(ODRecordRef, CFErrorRef *);
 int od_record_check_authauthority(ODRecordRef);
 int od_record_check_homedir(ODRecordRef);
 int od_record_check_shell(ODRecordRef);
@@ -29,5 +31,8 @@ int cfstring_to_cstring(const CFStringRef val, char **buffer);
 #define CFReleaseNull(CF) { CFTypeRef _cf = (CF); \
 if (_cf) { (CF) = NULL; CFRelease(_cf); } }
 #endif
+
+CF_RETURNS_RETAINED
+CFStringRef    GetPrincipalFromUser(CFDictionaryRef inUserRecord);
 
 #endif /* _COMMON_H_ */
