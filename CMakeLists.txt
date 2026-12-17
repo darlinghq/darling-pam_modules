@@ -53,7 +53,10 @@ add_module(
 	SOURCES
 		modules/pam_ntlm/pam_ntlm.c
 		common/Common.c
+		common/SharedMem.m
 	DEPENDS
+		Foundation
+		objc
 		OpenDirectory
 		CoreFoundation
 		GSS
@@ -83,8 +86,11 @@ add_module(
 	SOURCES
 		modules/pam_mount/pam_mount.c
 		common/Common.c
+		common/SharedMem.m
 	DEPENDS
 		sandbox_not_system
+		Foundation
+		objc
 		OpenDirectory
 		NetFS
 		CoreFoundation
@@ -131,13 +137,17 @@ add_module(
 	SOURCES
 		modules/pam_smartcard/pam_smartcard.m
 		modules/pam_smartcard/attribute_matching.c
+		modules/pam_smartcard/ds_ops.c
 		modules/pam_smartcard/hash_matching.c
+		modules/pam_smartcard/krb5principal.m
 		modules/pam_smartcard/scmatch_evaluation.c
 		common/Common.c
 	DEPENDS
 		DirectoryService
 		Security
 		CoreFoundation
+		Foundation
+		objc
 		OpenDirectory
 		CryptoTokenKit # instead of ctkclient and ctkloginhelper
 )

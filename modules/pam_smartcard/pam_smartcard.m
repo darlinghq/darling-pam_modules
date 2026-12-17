@@ -38,6 +38,8 @@
 /* Include PAM headers */
 #include <security/pam_appl.h>
 #include <security/pam_modules.h>
+#include <dlfcn.h>
+#include <Foundation/Foundation.h>
 #include <Security/SecBase.h>
 #include <OpenDirectory/OpenDirectory.h>
 #include <Security/SecItem.h>
@@ -69,6 +71,20 @@ typedef NS_ENUM(NSInteger, enKeychainUnlock) {
     enUnlockDirectly                   = 1,
     enUnlockUsingAhp                   = 2
 };
+
+static OSStatus unlock_smartcard_keybag(uid_t uid, CFStringRef pin_data)
+{
+    // Not all CryptoTokenKit providers support unlocking the user's keybag.
+    void *provider = dlopen("/System/Library/Frameworks/CryptoTokenKit.framework/Versions/A/CryptoTokenKit",
+        RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD | RTLD_FIRST);
+    if (!provider)
+        return errSecUnimplemented;
+
+    OSStatus (*unlock)(uid_t, CFStringRef) = dlsym(provider, "TKUnlockKeybag");
+    OSStatus status = unlock ? unlock(uid, pin_data) : errSecUnimplemented;
+    dlclose(provider);
+    return status;
+}
 
 void cleanup_func(__unused pam_handle_t *pamh, void *data, __unused int error_status)
 {
@@ -388,7 +404,7 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc, cons
                 } else if (keychainUnlockWay == enUnlockUsingAhp){
                     NSString *pinData = [NSString stringWithUTF8String:pin_context_buff];
                     if (pinData) {
-                        status = TKUnlockKeybag(pwd->pw_uid, (__bridge CFStringRef)pinData);
+                        status = unlock_smartcard_keybag(pwd->pw_uid, (__bridge CFStringRef)pinData);
                         _LOG_DEBUG("%s - TKUnlockKeybag unlock result %d", PM_DISPLAY_NAME, (int)status);
                     } else {
                         _LOG_ERROR("%s - Unable to construct pindata for keychain unlock", PM_DISPLAY_NAME);
